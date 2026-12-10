@@ -36,7 +36,7 @@ Every LLM answer is cached in `results/llm_cache.jsonl`, so re-runs cost nothing
 1. **Collect.** Duties were taken from statutes, regulations and regulator guidelines only (links in the CSV). Rows marked `text_status=draft` still need their wording checked word for word against the source.
 2. **Shortlist.** Each duty is embedded (`gemini-embedding-001`; `all-MiniLM-L6-v2` via `EMBED_BACKEND=sbert`). For every duty we keep the most similar duty in each other country, plus 20 random cross-country pairs so the *Different* label is tested. This gave 64 pairs.
 3. **Hand labels.** One person labelled all pairs blind, from the legal text only, before seeing any AI output.
-4. **LLM labels.** `gemini-3.5-flash`, temperature 0, prompt in `pipeline/label.py`, three runs.
+4. **LLM labels.** `gemini-3.5-flash-lite` (free tier; Flash allows only 20 requests a day), temperature 0, prompt in `pipeline/label.py`, three runs.
 5. **Evaluate.** Majority vote of the three runs against hand labels. The embeddings-only baseline uses cosine thresholds tuned on the same pairs, so it is optimistic.
 
 ## Results

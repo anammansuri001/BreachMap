@@ -31,7 +31,7 @@ def _load_cache():
 
 def provider_model():
     provider = os.getenv("LLM_PROVIDER", "gemini")
-    model = os.getenv("LLM_MODEL") or {"gemini": "gemini-3.5-flash",
+    model = os.getenv("LLM_MODEL") or {"gemini": "gemini-3.5-flash-lite",
                                        "anthropic": "claude-sonnet-5-5",
                                        "openai": "gpt-4o-mini"}[provider]
     return provider, model
@@ -72,6 +72,8 @@ def ask(system: str, user: str, run: int = 1, retries: int = 5, pause: float = 4
             text = _call(provider, model, system, user)
             break
         except Exception as e:  # rate limit or transient error: back off
+            if "per day" in str(e) or "PerDay" in str(e):
+                raise RuntimeError("Daily free-tier quota used up. Re-run tomorrow; finished pairs are cached.") from e
             wait = pause * (2 ** attempt)
             print(f"  LLM error ({e.__class__.__name__}): retrying in {wait:.0f}s")
             time.sleep(wait)
