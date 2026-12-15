@@ -1,6 +1,6 @@
 # Pilot check: pairs where the hand label and the AI disagree
 
-9 of 12 pilot pairs (P001 to P012). AI label = majority of 3 Gemini runs. Hand labels are unchanged from commit 269b792.
+9 of 12 pilot pairs (P001 to P012). AI label = majority of 3 Gemini runs. Hand labels are unchanged from commit cf3c50a.
 
 ## P002: hand **Same**, AI **Different**
 - `SG-SEC-01` (Personal Data Protection Act 2012, s 24): Put reasonable security in place to stop unauthorised access to personal data and loss of devices holding it.
