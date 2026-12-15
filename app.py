@@ -38,7 +38,7 @@ st.markdown(CSS, unsafe_allow_html=True)
 
 @st.cache_data
 def load_reqs():
-    return pd.read_csv(DATA / "requirements.csv").fillna("")
+    return pd.read_csv(DATA / "requirements.csv", dtype=str).fillna("")
 
 
 @st.cache_data

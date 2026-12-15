@@ -2,28 +2,49 @@
 
 **How accurately and consistently can AI match data breach duties across different countries' laws?**
 
-BreachMap is a research prototype for the veNTUre RegXperience application. It collects the legal duties a small company has after a data breach in **Singapore, Malaysia and India**, uses AI to find which duties overlap, and shows the result in a Streamlit app, together with a validation lab that measures how often the AI is right.
+BreachMap is a research prototype for the veNTUre RegXperience application. It collects the legal duties a small company has after a data breach in **Singapore, Malaysia and India**, uses AI to find which duties overlap across the three countries, and turns that into a working **breach response planner**: describe a breach, and the app tells you which regulators and people you must notify, by which date and hour, with every step linked to the official source.
 
 > Research prototype, not legal advice or a certified compliance product. Breach-related duties only. Laws change: always read the linked official source.
 
-## What it does
-- **Requirement library** (`data/requirements.csv`): 30 duties with exact text, plain summary, deadline, trigger, binding level, in-force status and an official source link. Columns are described in [SCHEMA.md](SCHEMA.md).
-- **Categorisation**: notify the regulator, notify affected people, processor tells the controller, security safeguards, records.
-- **AI matching**: embeddings shortlist similar cross-country duties, then one LLM (Gemini) labels each pair **Same / Partial / Different** with a reason. Three runs measure consistency.
-- **Country comparison**: pick two countries, see overlaps, gaps and source clauses.
-- **Validation lab**: AI labels next to blind hand labels, accuracy, Cohen's kappa, precision/recall per label, run-to-run agreement, an embeddings-only baseline, and every mistake.
+## The app
+The app has four pages, plus a labelling tool linked in the footer. It runs on saved results, so it needs no API key.
 
-## Run the app (no API key needed)
+| Page | What it does |
+|---|---|
+| **Breach response** (main page) | Enter where the affected people live, what data leaked, how many people, your role (you own the data or process it for a client), whether it was encrypted, and when you found out. You get a verdict per country (must report or not, and why), deadline tickets with the exact date and time, a step-by-step checklist per country, the duties all countries share vs the ones unique to one, and a downloadable plan. |
+| **Compare laws** | Pick two countries and see which duties the AI matched as Same, Partial or Different, with the source clauses side by side. |
+| **Validation** | How well the AI agrees with blind hand labels: exact agreement, match agreement, Cohen's kappa, a confusion matrix, run-to-run consistency and an embeddings-only baseline. Switch between Pilot 2 (main result) and Pilot 1 (trial run). |
+| **Method** | How the data was collected, how pairs were chosen and labelled, and the limits. |
+
+The planner logic is in `breach_logic.py`:
+- **Singapore (PDPA):** assess a suspected breach within 30 days. If it is notifiable, tell the PDPC within 3 calendar days of the assessment, A breach is notifiable if it is likely to cause significant harm, or if it affects 500 or more people. Affected individuals must also be told when significant harm is likely, unless measures such as encryption make harm unlikely (s 26D(5)).
+- **Malaysia (PDPA s 12B and the Commissioner's guideline):** a breach is notifiable if it is likely to cause significant harm, or if it affects more than 1,000 people. Tell the Commissioner within 72 hours and send a follow-up within 30 days. Tell affected people within 7 days of notifying the Commissioner when significant harm is likely. Keep a breach register for 2 years.
+- **India (DPDP Act s 8 and DPDP Rules 2025 r 7):** report to the Board without delay, with a full report within 72 hours, and tell every affected person. The app flags that these duties are not in force before 13 May 2027.
+- **Processors:** the planner tells processors to notify their client (the data owner) instead of the regulator.
+
+The app checks its input: at least one country and one data type must be chosen, the discovery date can't be in the future, and the plan warns you if a deadline has already passed.
+
+**Design.** The app has its own "incident report" look: a paper background, an upright serif for headings, IBM Plex Sans for body text, IBM Plex Mono for labels, ink black with a stamp red, and redaction bars and stamps drawn in CSS and SVG. It uses no emojis and no italics. All styling is in `ui.py`, and the theme colours are in `.streamlit/config.toml`.
+
+## Run the app locally
+Python 3.10 or newer.
 ```bash
-pip install -r requirements.txt
+git clone https://github.com/anammansuri001/BreachMap.git
+cd BreachMap
+python -m pip install -r requirements.txt
 python -m streamlit run app.py
 ```
-The app reads saved results in `results/`. Pages: **Breach response** (enter your situation, get a dated checklist of who to notify, with official sources), **Compare laws**, **Validation** and **Method**. The labelling tool is linked in the footer.
+The app opens at http://localhost:8501. On Windows, use `python -m pip` and `python -m streamlit` as shown, because some setups block `pip.exe` and `streamlit.exe`.
 
 ## Deploy on Streamlit Community Cloud
-1. Sign in at https://share.streamlit.io with GitHub and allow access to this repo.
-2. Click **Create app**, then choose this repo, branch `main` and main file `app.py`. Deploy.
-3. No secrets are needed. The repo is private, so the app is private at first: use **Share** to invite viewers by email, or make it public in **Settings > Sharing**.
+1. Go to https://share.streamlit.io and sign in with the GitHub account that owns this repo. Allow Streamlit to access the repo when asked.
+2. Click **Create app**, then **Deploy a public app from GitHub** (or "from your repo").
+3. Fill in: repository `anammansuri001/BreachMap`, branch `main`, main file path `app.py`. Pick a custom URL if you want one (for example `breachmap`).
+4. Open **Advanced settings** and choose Python 3.12. Leave **Secrets** empty: the app needs no API key.
+5. Click **Deploy**. The first build takes 2 to 3 minutes. Streamlit installs only `requirements.txt` (streamlit, pandas, numpy).
+6. Sharing: because this repo is private, the app starts private. Use **Share** on the app page to invite viewers by email, or make the app public in **Settings > Sharing**. A free account can have only one private app.
+
+Every push to `main` redeploys the app automatically. The Gemini key in `.env` is only for re-running the pipeline. It is gitignored and is never needed by the deployed app.
 
 ## Re-run the pipeline
 ```bash
@@ -100,5 +121,7 @@ The first hand-labelled reference was a **pilot set of 12 pairs (P001 to P012)**
 data/requirements.csv   duty library        pipeline/shortlist.py  embeddings + pair list
 data/pairs.csv          frozen pair list    pipeline/label.py      LLM labelling
 data/hand_labels.csv    blind human labels  pipeline/evaluate.py   metrics
-results/                saved AI output     app.py                 Streamlit app
+data/hand_labels_pilot2.csv  Pilot 2 labels app.py                 Streamlit app (pages)
+results/                saved AI output     breach_logic.py        response planner rules
+.streamlit/config.toml  theme               ui.py                  styling, flags, icons
 ```
