@@ -17,7 +17,7 @@ import pandas as pd
 import streamlit as st
 
 from breach_logic import DATA_TYPES, Scenario, run
-from ui import CSS, FLAG, ICON, esc, footer, navbar
+from ui import CSS, FLAG, ICON, esc, footer, hero, section
 
 ROOT = Path(__file__).parent
 DATA, RESULTS = ROOT / "data", ROOT / "results"
@@ -44,6 +44,8 @@ def load_reqs():
 @st.cache_data
 def load_ai():
     runs = sorted(RESULTS.glob("ai_labels_run*.csv"))
+    if not runs:
+        return None
     ai = pd.concat([pd.read_csv(f) for f in runs])
     pairs = pd.read_csv(DATA / "pairs.csv")
     pairs["ai"] = pairs.pair_id.map(ai.groupby("pair_id").label.agg(lambda s: s.mode()[0]))
@@ -91,71 +93,93 @@ def sources(req_ids, reqs):
 # ---------------------------------------------------------------- Breach response
 def page_respond():
     reqs = load_reqs()
-    st.markdown('<div class="eyebrow">Breach response planner</div>', unsafe_allow_html=True)
-    st.markdown("# You've had a data breach. Who do you tell, and by when?")
-    st.markdown('<p class="lead">Describe what happened. BreachMap works out which notification duties apply in '
-                'Singapore, Malaysia and India, turns the deadlines into dates, and links every step to the law it comes from.</p>',
+    st.markdown(hero("respond", PAGES, "Breach response planner",
+                     "Had a data breach? Know <em>who to tell, and by when.</em>",
+                     "Describe what happened. BreachMap checks the breach rules in Singapore, Malaysia and India, "
+                     "turns every deadline into a date, and links each step to the law it comes from.",
+                     stats=[("3", "countries"), (str(len(reqs)), "legal duties mapped"), ("100%", "steps linked to official sources")]),
                 unsafe_allow_html=True)
 
-    left, right = st.columns([5, 7], gap="large")
-    with left:
-        with st.container(border=True):
-            st.markdown("### Your situation")
+    st.markdown(section("01", "Describe the breach", "Pre-filled with the Kopi Cloud example. Change anything."), unsafe_allow_html=True)
+    with st.form("scenario", border=False):
+        c1, c2, c3 = st.columns([1.05, 1.1, 1], gap="large")
+        with c1:
             countries = st.multiselect("Where do the affected people live?", list(COUNTRIES), default=["SG", "MY"],
                                        format_func=COUNTRIES.get)
-            role = st.radio("Your role", ["controller", "processor"], horizontal=True,
+            role = st.radio("Your role", ["controller", "processor"],
                             format_func=lambda r: "We own the data" if r == "controller" else "We process it for a client")
-            st.markdown("**What data was exposed?**")
+            protected = st.checkbox("The data was encrypted", help="Or you have already taken steps that make serious harm unlikely.")
+        with c2:
+            st.markdown('<div style="font-weight:600;font-size:.88rem;margin-bottom:.35rem;color:#1e293b">What data was exposed?</div>',
+                        unsafe_allow_html=True)
             picked = [k for k, (lbl, _) in DATA_TYPES.items()
                       if st.checkbox(lbl, value=k in ("contact", "id"), key=f"dt_{k}")]
-            affected = st.number_input("Roughly how many people are affected?", min_value=1, value=3200, step=100)
+        with c3:
+            affected = st.number_input("How many people are affected?", min_value=1, max_value=100_000_000, value=3200,
+                                       step=100, help="Your best estimate is fine.")
             zone = st.selectbox("Time zone", list(ZONES))
             tz = timezone(timedelta(hours=ZONES[zone]))
             now = datetime.now(tz).replace(tzinfo=None, second=0, microsecond=0)
-            c1, c2 = st.columns(2)
-            d = c1.date_input("When did you find out?", value=(now - timedelta(hours=20)).date(), format="DD/MM/YYYY")
-            t = c2.time_input("Time", value=time(9, 30), step=900)
-            protected = st.checkbox("The data was encrypted, or we have already made serious harm unlikely")
-            st.caption("Pre-filled example: Kopi Cloud, a 40-person SaaS firm, left a storage bucket open and exposed "
-                       "3,200 customer records with names, emails and ID numbers.")
-    if not countries:
-        with right:
-            st.markdown('<div class="banner info">Pick at least one country.</div>', unsafe_allow_html=True)
+            d = st.date_input("When did you find out?", value=(now - timedelta(days=1)).date(), format="DD/MM/YYYY",
+                              min_value=date(2020, 1, 1), max_value=now.date())
+            t = st.time_input("At what time?", value=time(9, 30), step=900)
+        go = st.form_submit_button("Build my response plan")
+    if go:
+        st.session_state.plan = True
+    if not st.session_state.get("plan"):
+        st.markdown('<div class="banner info">Fill in the form and press <b>Build my response plan</b>.</div>',
+                    unsafe_allow_html=True)
         return
-    s = Scenario(countries=countries, data_types=picked or ["contact"], affected=int(affected),
-                 found_at=datetime.combine(d, t), role=role, protected=protected)
+    problems = []
+    if not countries:
+        problems.append("Pick at least one country where affected people live.")
+    if not picked:
+        problems.append("Tick at least one type of data that was exposed.")
+    found = datetime.combine(d or now.date(), t or time(9, 0))
+    if found > now:
+        problems.append(f"The discovery time is in the future. It is now {fmt_dt(now)} in {zone.split(' (')[0]}.")
+    if problems:
+        st.markdown('<div class="banner"><b>Check the form:</b><br>' + "<br>".join(esc(p) for p in problems) + "</div>",
+                    unsafe_allow_html=True)
+        return
+    s = Scenario(countries=countries, data_types=picked, affected=int(affected or 1),
+                 found_at=found, role=role, protected=protected)
     results = run(s, reqs)
 
-    with right:
-        st.markdown("### What this means")
-        cards = []
-        for a in results:
-            if not a.in_force:
-                tag, txt = '<span class="tag t-amber">Not yet in force</span>', a.note
-            elif role == "processor":
-                tag, txt = '<span class="tag t-grey">Tell your client</span>', a.note
-            elif a.notifiable:
-                tag, txt = '<span class="tag t-red">Must report</span>', "Reportable because " + "; ".join(a.why) + "."
-            else:
-                tag, txt = '<span class="tag t-green">No report needed</span>', "Below the thresholds. Keep a record of your assessment."
-            cards.append(f'<div class="vcard"><div class="h">{flag(a.country)}{COUNTRIES[a.country]}{tag}</div>'
-                         f'<div class="s">{esc(txt)}</div></div>')
-        st.markdown(f'<div class="verdict">{"".join(cards)}</div>', unsafe_allow_html=True)
+    st.markdown(section("02", "Do you have to report?", "One verdict per country."), unsafe_allow_html=True)
+    cards = []
+    for a in results:
+        if not a.in_force:
+            cls, tag, txt = "amber", '<span class="tag t-amber">Not yet in force</span>', a.note
+        elif role == "processor":
+            cls, tag, txt = "grey", '<span class="tag t-grey">Tell your client</span>', a.note
+        elif a.notifiable:
+            cls, tag, txt = "red", '<span class="tag t-red">Must report</span>', "Reportable because " + "; ".join(a.why) + "."
+        else:
+            cls, tag, txt = "green", '<span class="tag t-green">No report needed</span>', "Below the thresholds. Keep a record of your assessment."
+        cards.append(f'<div class="vcard {cls}"><div class="h">{flag(a.country)}{COUNTRIES[a.country]}{tag}</div>'
+                     f'<div class="s">{esc(txt)}</div></div>')
+    st.markdown(f'<div class="verdict">{"".join(cards)}</div>', unsafe_allow_html=True)
 
-        dated = sorted([(x.due, a.country, x) for a in results for x in a.steps if x.due and x.applies and a.in_force],
-                       key=lambda z: z[0])
-        if dated:
-            st.markdown("### Deadlines")
-            items = "".join(
-                f'<div class="tl-item {"past" if due < now else ""}"><div class="tl-when">{fmt_dt(due)}'
-                f'<span class="rel">{rel(due, now)}</span></div>'
-                f'<div class="tl-what">{flag(c)}{esc(x.title)}</div></div>' for due, c, x in dated)
-            st.markdown(f'<div class="tl">{items}</div>', unsafe_allow_html=True)
-            st.caption(f"Times in {zone.split(' (')[0]}. Singapore's PDPC clock runs from when you finish your assessment; "
-                       "the date shown assumes you finish it the day you find out.")
+    dated = sorted([(x.due, a.country, x) for a in results for x in a.steps if x.due and x.applies and a.in_force],
+                   key=lambda z: z[0])
+    if dated:
+        st.markdown(section("03", "Your deadlines", f"In {zone.split(' (')[0]}, soonest first."), unsafe_allow_html=True)
+        items = "".join(
+            f'<div class="dcard" style="animation-delay:{i * .06:.2f}s"><div class="cal"><div class="day"><div class="m">{due:%b}</div>'
+            f'<div class="d">{due:%d}</div></div><div><div class="time">{due:%a, %H:%M}</div>'
+            f'<div class="cd {"late" if due < now else ""}">{rel(due, now)}</div></div></div>'
+            f'<div class="what">{flag(c)}{esc(x.title)}</div></div>' for i, (due, c, x) in enumerate(dated))
+        st.markdown(f'<div class="dl">{items}</div>', unsafe_allow_html=True)
+        if any(due < now for due, _, _ in dated):
+            st.markdown('<div class="banner" style="margin-top:1rem"><b>Some deadlines have already passed.</b> Notify as '
+                        'soon as you can and explain the delay. Malaysia asks for written reasons with evidence '
+                        '(PDP Breach Guideline para 7.7).</div>', unsafe_allow_html=True)
+        st.caption("Singapore's PDPC clock starts when you finish your assessment. The date shown assumes you finish "
+                   "it on the day you find out.")
 
-    st.markdown("## Your checklist")
-    tabs = st.tabs([COUNTRIES[a.country] for a in results] + ["Shared and unique duties"])
+    st.markdown(section("04", "Your checklist", "Every step links to the law it comes from."), unsafe_allow_html=True)
+    tabs = st.tabs([COUNTRIES[a.country] for a in results] + ["Shared vs unique duties"])
     for tab, a in zip(tabs, results):
         with tab:
             if a.note:
@@ -230,14 +254,17 @@ def duty_html(r, extra=""):
 
 def page_compare():
     reqs = load_reqs()
-    st.markdown('<div class="eyebrow">Compare laws</div>', unsafe_allow_html=True)
-    st.markdown("# Where do the breach rules overlap?")
-    st.markdown('<p class="lead">Pick two countries. AI matches each duty to the closest duty in the other country '
-                '(majority of three runs). A duty with no match is a gap you have to handle separately.</p>', unsafe_allow_html=True)
+    st.markdown(hero("compare", PAGES, "Compare laws", "Where do the breach rules <em>overlap?</em>",
+                     "Pick two countries. AI matches each duty to the closest duty in the other country (majority of "
+                     "three runs). A duty with no match is a gap you have to handle separately.", small=True),
+                unsafe_allow_html=True)
     c1, c2, _ = st.columns([1, 1, 2])
     a = c1.selectbox("Country A", list(COUNTRIES), format_func=COUNTRIES.get, index=0)
     b = c2.selectbox("Country B", [c for c in COUNTRIES if c != a], format_func=COUNTRIES.get, index=0)
     ai = load_ai()
+    if ai is None:
+        st.markdown('<div class="banner">No saved AI results found in results/.</div>', unsafe_allow_html=True)
+        return
     ai = ai[ai.ai.isin(["Same", "Partial"])]
     ai = ai[((ai.req_id_a.str[:2] == a) & (ai.req_id_b.str[:2] == b)) | ((ai.req_id_a.str[:2] == b) & (ai.req_id_b.str[:2] == a))]
     idx = reqs.set_index("req_id")
@@ -276,12 +303,15 @@ def page_compare():
 
 # ---------------------------------------------------------------- Validation
 def page_validate():
-    st.markdown('<div class="eyebrow">Validation</div>', unsafe_allow_html=True)
-    st.markdown("# Can you trust the AI matching?")
-    st.markdown('<p class="lead">A person read pairs of duties and labelled them Same, Partial or Different without seeing '
-                'the AI. These scores compare the AI with that person. Both test sets are small pilots.</p>', unsafe_allow_html=True)
+    st.markdown(hero("validate", PAGES, "Validation", "Can you <em>trust</em> the AI matching?",
+                     "A person read pairs of duties and labelled them Same, Partial or Different without seeing the AI. "
+                     "These scores compare the AI with that person. Both test sets are small pilots.", small=True),
+                unsafe_allow_html=True)
     files = sorted((f for f in RESULTS.glob("metrics_*.json") if "_" not in f.stem[8:]), reverse=True)
     names = [f.stem.replace("metrics_", "") for f in files]
+    if not names:
+        st.markdown('<div class="banner">No evaluation results found in results/.</div>', unsafe_allow_html=True)
+        return
     name = st.radio("Test set", names, horizontal=True,
                     format_func=lambda n: {"pilot2": "Pilot 2 (13 random pairs)", "pilot1": "Pilot 1 (trial run, 12 pairs)"}.get(n, n))
     m = json.loads((RESULTS / f"metrics_{name}.json").read_text())
@@ -298,16 +328,24 @@ def page_validate():
     st.caption(f"Scored on {m.get('scope')}. One labeller. Model {m['model']}, prompt {m['prompt_version']}.")
 
     st.markdown("### AI against an embeddings-only baseline")
-    comp = pd.DataFrame({
-        "LLM (Gemini)": [llm["accuracy"], m.get("match_agreement"), llm["match_binary"]["precision"],
-                         llm["match_binary"]["recall"], llm["cohen_kappa"]],
-        "Embeddings only": [emb["accuracy"], float("nan"), emb["match_binary"]["precision"], emb["match_binary"]["recall"],
-                            emb["cohen_kappa"]]},
-        index=["Exact agreement", "Match agreement", "Match precision", "Match recall", "Kappa"])
+    def pct(v):
+        return "–" if v is None else f"{v:.2f}"
+    rows = [("Exact agreement", llm["accuracy"], emb["accuracy"]),
+            ("Match vs no-match agreement", m.get("match_agreement"), None),
+            ("Match precision", llm["match_binary"]["precision"], emb["match_binary"]["precision"]),
+            ("Match recall", llm["match_binary"]["recall"], emb["match_binary"]["recall"]),
+            ("Cohen's kappa", llm["cohen_kappa"], emb["cohen_kappa"])]
+    comp = "".join(f"<tr><td>{l}</td><td><b>{pct(a)}</b></td><td>{pct(b)}</td></tr>" for l, a, b in rows)
+    top = max(1, max(max(r) for r in llm["confusion"]))
+    cm = "".join("<tr><td><b>Human: " + LABELS[i] + "</b></td>" + "".join(
+        f'<td style="text-align:center;font-weight:700;background:rgba(79,70,229,{0.06 + 0.6 * v / top:.2f});'
+        f'color:{"#fff" if v / top > .5 else "#0b1220"}">{v}</td>' for v in row) + "</tr>"
+                 for i, row in enumerate(llm["confusion"]))
     c1, c2 = st.columns([3, 2], gap="large")
-    c1.dataframe(comp.style.format("{:.2f}", na_rep="–"), width="stretch")
-    cm = pd.DataFrame(llm["confusion"], index=[f"Human: {l}" for l in LABELS], columns=[f"AI: {l}" for l in LABELS])
-    c2.dataframe(cm, width="stretch")
+    c1.markdown(f'<table class="mx"><tr><th></th><th>LLM (Gemini)</th><th>Embeddings only</th></tr>{comp}</table>',
+                unsafe_allow_html=True)
+    c2.markdown('<table class="mx"><tr><th></th>' + "".join(f'<th style="text-align:center">AI: {l}</th>' for l in LABELS)
+                + f"</tr>{cm}</table>", unsafe_allow_html=True)
     st.caption("Baseline thresholds are tuned on the same pairs, so the baseline is optimistic. "
                "Right: rows are the human label, columns the AI label.")
 
@@ -323,8 +361,8 @@ def page_validate():
 
 # ---------------------------------------------------------------- Method
 def page_method():
-    st.markdown('<div class="eyebrow">Method</div>', unsafe_allow_html=True)
-    st.markdown("# How BreachMap works")
+    st.markdown(hero("method", PAGES, "Method", "How BreachMap <em>works</em>",
+                     "What the prototype does, how it was tested, and where it stops.", small=True), unsafe_allow_html=True)
     st.markdown("""
 <div class="panel">
 <p><b>Research question.</b> How accurately and consistently can AI match data breach duties across different countries' laws?</p>
@@ -344,7 +382,9 @@ guideline. Laws change, and some summaries are still being checked word for word
 
 # ---------------------------------------------------------------- Labelling (footer link)
 def page_label():
-    st.markdown("# Labelling tool")
+    st.markdown(hero("label", PAGES, "Labelling tool", "Label pairs <em>blind</em>",
+                     "Read both duties and choose Same, Partial or Different. AI answers are never shown here.", small=True),
+                unsafe_allow_html=True)
     st.markdown('<div class="banner">Label from the legal text only. Do not open the other pages until you have finished.</div>',
                 unsafe_allow_html=True)
     files = {"Pilot 2 (13 pairs)": "hand_labels_pilot2.csv", "Full list (64 pairs)": "hand_labels.csv"}
@@ -375,7 +415,14 @@ def page_label():
 page = st.query_params.get("page", "respond")
 if page not in PAGES and page != "label":
     page = "respond"
-st.markdown(navbar(page, PAGES), unsafe_allow_html=True)
-{"respond": page_respond, "compare": page_compare, "validate": page_validate, "method": page_method,
- "label": page_label}[page]()
+try:
+    {"respond": page_respond, "compare": page_compare, "validate": page_validate, "method": page_method,
+     "label": page_label}[page]()
+except Exception as e:  # never show a traceback to the user
+    if type(e).__name__ in ("RerunException", "StopException", "RerunData"):
+        raise
+    print(f"BreachMap error on page {page}: {e!r}")
+    st.markdown('<div class="banner"><b>Something went wrong on this page.</b> Reload it, or go back to '
+                '<a href="?page=respond" target="_self">Breach response</a>. Your data is not stored.</div>',
+                unsafe_allow_html=True)
 st.markdown(footer(), unsafe_allow_html=True)

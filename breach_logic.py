@@ -13,9 +13,9 @@ import pandas as pd
 # (SG: Notification of Data Breaches Regulations reg 3 and Schedule; MY: DBN Guideline para 5.2).
 DATA_TYPES = {
     "contact": ("Names, emails or phone numbers only", False),
-    "id": ("National ID or passport numbers (NRIC, MyKad, Aadhaar)", True),
-    "financial": ("Bank, card or other financial account details", True),
-    "credentials": ("Usernames with passwords or security answers", True),
+    "id": ("National ID or passport numbers", True),
+    "financial": ("Bank or card details", True),
+    "credentials": ("Passwords or security answers", True),
     "health": ("Health or medical information", True),
     "children": ("Data about children", True),
 }
