@@ -13,15 +13,21 @@ BreachMap is a research prototype for the veNTUre RegXperience application. It c
 - **Country comparison**: pick two countries, see overlaps, gaps and source clauses.
 - **Validation lab**: AI labels next to blind hand labels, accuracy, Cohen's kappa, precision/recall per label, run-to-run agreement, an embeddings-only baseline, and every mistake.
 
-## Run the demo (no API key needed)
+## Run the app (no API key needed)
 ```bash
 pip install -r requirements.txt
-streamlit run app.py
+python -m streamlit run app.py
 ```
-The app reads saved results in `results/`.
+The app reads saved results in `results/`. Pages: **Breach response** (enter your situation, get a dated checklist of who to notify, with official sources), **Compare laws**, **Validation** and **Method**. The labelling tool is linked in the footer.
+
+## Deploy on Streamlit Community Cloud
+1. Sign in at https://share.streamlit.io with GitHub and allow access to this repo.
+2. Click **Create app**, then choose this repo, branch `main` and main file `app.py`. Deploy.
+3. No secrets are needed. The repo is private, so the app is private at first: use **Share** to invite viewers by email, or make it public in **Settings > Sharing**.
 
 ## Re-run the pipeline
 ```bash
+pip install -r requirements-pipeline.txt
 cp .env.example .env              # add a free Gemini key from https://aistudio.google.com/apikey
 python -m pipeline.shortlist      # embeddings -> data/pairs.csv (+ blank data/hand_labels.csv)
 #   hand-label pairs BEFORE looking at AI output:  streamlit run app.py  -> "Label pairs"

@@ -1,65 +1,39 @@
-"""BreachMap: Streamlit app.  Run with:  streamlit run app.py
+"""BreachMap. Run with:  python -m streamlit run app.py
 
-Pages
-- Comparison: pick two countries, see duties, overlaps, gaps and source clauses
-- Validation lab: AI labels next to hand labels, scores, mistakes
-- Label pairs: blind hand-labelling tool (never shows AI output)
+Pages (top navigation):
+- Breach response: enter your situation, get a dated notification checklist with official sources
+- Compare laws: two countries side by side, AI-matched overlaps and gaps
+- Validation: how often the AI matching agrees with a human reader
+- Method: what the prototype does and its limits
+- Labelling tool (footer link): blind hand-labelling, never shows AI output
 
-Everything reads saved CSV / JSON files, so no API key is needed to demo.
+Everything reads saved CSV / JSON files, so it runs with no API key.
 """
-import html
 import json
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
+from breach_logic import DATA_TYPES, Scenario, run
+from ui import CSS, FLAG, ICON, esc, footer, navbar
+
 ROOT = Path(__file__).parent
 DATA, RESULTS = ROOT / "data", ROOT / "results"
 COUNTRIES = {"SG": "Singapore", "MY": "Malaysia", "IN": "India"}
-FLAGS = {"SG": "🇸🇬", "MY": "🇲🇾", "IN": "🇮🇳"}
-REGULATOR = {"SG": "PDPC", "MY": "PDP Commissioner", "IN": "Data Protection Board"}
-THEMES = {"notify_regulator": ("📣", "Notify the regulator"),
-          "notify_individuals": ("👥", "Notify affected people"),
-          "notify_controller": ("🔗", "Processor tells the controller"),
-          "security_safeguards": ("🛡️", "Security safeguards"),
-          "records": ("🗂️", "Records")}
+THEMES = {"notify_regulator": "Notify the regulator", "notify_individuals": "Notify affected people",
+          "notify_controller": "Processor tells the controller", "security_safeguards": "Security safeguards",
+          "records": "Records"}
+AUDIENCE = {"regulator": "Regulator", "individuals": "Affected people", "controller": "Your client",
+            "internal": "Internal steps"}
 LABELS = ["Same", "Partial", "Different"]
-LABEL_FILES = {"Pilot 2 (13 pairs)": "hand_labels_pilot2.csv", "Pilot 1 / full list (64 pairs)": "hand_labels.csv"}
-DISCLAIMER = "Research prototype. Not legal advice. Laws change: always read the linked official source."
+PAGES = {"respond": "Breach response", "compare": "Compare laws", "validate": "Validation", "method": "Method"}
+ZONES = {"Singapore / Malaysia time (UTC+8)": 8.0, "India time (UTC+5:30)": 5.5}
 
-st.set_page_config(page_title="BreachMap", page_icon="🗺️", layout="wide")
-st.markdown("""
-<style>
-.block-container {padding-top: 2rem; max-width: 1250px;}
-.bm-hero {background: linear-gradient(135deg, #0f2a4a 0%, #1d4f7a 100%); color: #fff;
-          padding: 1.4rem 1.6rem; border-radius: 14px; margin-bottom: 1.2rem;}
-.bm-hero h1 {color: #fff; margin: 0 0 .3rem 0; font-size: 1.9rem;}
-.bm-hero p {margin: 0; opacity: .9;}
-.bm-scn {background: #fff8e6; border-left: 4px solid #f0a500; padding: .8rem 1rem;
-         border-radius: 8px; margin-bottom: 1rem; color: #3b2f00;}
-.bm-card {border: 1px solid #e3e8ef; border-radius: 12px; padding: .85rem 1rem; margin-bottom: .6rem;
-          background: #fff; box-shadow: 0 1px 2px rgba(16,24,40,.04);}
-.bm-card .sum {font-weight: 600; color: #101828; margin-bottom: .35rem;}
-.bm-card .meta {font-size: .82rem; color: #475467; margin-bottom: .35rem;}
-.bm-id {font-family: monospace; font-size: .75rem; color: #667085;}
-.pill {display: inline-block; padding: .1rem .55rem; border-radius: 999px; font-size: .74rem;
-       font-weight: 600; margin: 0 .25rem .25rem 0;}
-.p-statute {background: #e0ecff; color: #1849a9;} .p-regulation {background: #efe5ff; color: #5925dc;}
-.p-guideline {background: #f2f4f7; color: #344054;} .p-yes {background: #dcfae6; color: #067647;}
-.p-not_yet {background: #fef0c7; color: #93370d;} .p-partial {background: #fef0c7; color: #93370d;}
-.p-draft {background: #f2f4f7; color: #667085;}
-.m {font-size: .84rem; padding: .35rem .6rem; border-radius: 8px; margin-top: .35rem;}
-.m-Same {background: #ecfdf3; color: #05603a;} .m-Partial {background: #fffaeb; color: #93370d;}
-.m-gap {background: #fef3f2; color: #b42318;}
-.theme-h {font-size: 1.15rem; font-weight: 700; margin: 1.3rem 0 .5rem 0; padding-bottom: .3rem;
-          border-bottom: 2px solid #e3e8ef;}
-</style>
-""", unsafe_allow_html=True)
-
-
-def esc(x):
-    return html.escape(str(x))
+st.set_page_config(page_title="BreachMap", page_icon=str(ROOT / "assets" / "favicon.png"), layout="wide",
+                   initial_sidebar_state="collapsed")
+st.markdown(CSS, unsafe_allow_html=True)
 
 
 @st.cache_data
@@ -70,224 +44,338 @@ def load_reqs():
 @st.cache_data
 def load_ai():
     runs = sorted(RESULTS.glob("ai_labels_run*.csv"))
-    if not runs:
-        return None
     ai = pd.concat([pd.read_csv(f) for f in runs])
-    maj = ai.groupby("pair_id").label.agg(lambda s: s.mode()[0])
-    agree = ai.groupby("pair_id").label.nunique() == 1
-    reason = ai[ai.run == ai.run.min()].set_index("pair_id").reason
     pairs = pd.read_csv(DATA / "pairs.csv")
-    pairs["ai"] = pairs.pair_id.map(maj)
-    pairs["runs_agree"] = pairs.pair_id.map(agree)
-    pairs["reason"] = pairs.pair_id.map(reason)
+    pairs["ai"] = pairs.pair_id.map(ai.groupby("pair_id").label.agg(lambda s: s.mode()[0]))
+    pairs["reason"] = pairs.pair_id.map(ai[ai.run == ai.run.min()].set_index("pair_id").reason)
     return pairs
 
 
-def pills(r):
-    out = [f'<span class="pill p-{r.binding}">{esc(r.binding)}</span>']
-    status = {"yes": "in force", "not_yet": f"not yet in force · expected {r.in_force_date}",
-              "partial": "partly in force"}[r.in_force]
-    out.append(f'<span class="pill p-{r.in_force}">{esc(status)}</span>')
-    if r.text_status != "verbatim_checked":
-        out.append('<span class="pill p-draft">wording to verify</span>')
+def flag(c):
+    return FLAG[c]
+
+
+def fmt_dt(d: datetime) -> str:
+    return d.strftime("%a %d %b %Y, %H:%M")
+
+
+def rel(d: datetime, now: datetime) -> str:
+    delta = d - now
+    h = delta.total_seconds() / 3600
+    if h < 0:
+        return "passed"
+    if h < 48:
+        return f"in {h:.0f} hours"
+    return f"in {delta.days} days"
+
+
+def sources(req_ids, reqs):
+    idx = reqs.set_index("req_id")
+    seen, out = set(), []
+    for r in req_ids:
+        row = idx.loc[r]
+        key = (row.instrument, row.provision)
+        if key in seen:
+            continue
+        seen.add(key)
+        short = ("PDPC Guide" if row.instrument.startswith("PDPC Guide") else
+                 "PDP Breach Guideline" if row.instrument.startswith("PDP Guideline") else
+                 row.instrument.split(" (")[0].replace("Personal Data Protection", "PDP"))
+        if short == "PDPC Guide" and "PDPC Guide" in seen:
+            continue
+        seen.add(short)
+        out.append(f'<a href="{esc(row.source_url)}" target="_blank">{esc(short)} {esc(row.provision)} {ICON["external"]}</a>')
     return "".join(out)
 
 
-def duty_card(r, rid, extra_html=""):
-    meta = []
-    if r.deadline:
-        meta.append(f"⏱ <b>{esc(r.deadline)}</b>")
-    if r.trigger:
-        meta.append(f"when: {esc(r.trigger)}")
-    st.markdown(f"""<div class="bm-card"><div class="bm-id">{esc(rid)} · {esc(r.instrument)}, {esc(r.provision)}</div>
-<div class="sum">{esc(r.plain_summary)}</div><div class="meta">{' · '.join(meta)}</div>{pills(r)}{extra_html}</div>""",
+# ---------------------------------------------------------------- Breach response
+def page_respond():
+    reqs = load_reqs()
+    st.markdown('<div class="eyebrow">Breach response planner</div>', unsafe_allow_html=True)
+    st.markdown("# You've had a data breach. Who do you tell, and by when?")
+    st.markdown('<p class="lead">Describe what happened. BreachMap works out which notification duties apply in '
+                'Singapore, Malaysia and India, turns the deadlines into dates, and links every step to the law it comes from.</p>',
                 unsafe_allow_html=True)
-    with st.expander("Source clause"):
-        st.markdown(f"> {r.duty_text}")
-        st.markdown(f"[Open official source ↗]({r.source_url})")
-        if r.notes:
-            st.caption(r.notes)
+
+    left, right = st.columns([5, 7], gap="large")
+    with left:
+        with st.container(border=True):
+            st.markdown("### Your situation")
+            countries = st.multiselect("Where do the affected people live?", list(COUNTRIES), default=["SG", "MY"],
+                                       format_func=COUNTRIES.get)
+            role = st.radio("Your role", ["controller", "processor"], horizontal=True,
+                            format_func=lambda r: "We own the data" if r == "controller" else "We process it for a client")
+            st.markdown("**What data was exposed?**")
+            picked = [k for k, (lbl, _) in DATA_TYPES.items()
+                      if st.checkbox(lbl, value=k in ("contact", "id"), key=f"dt_{k}")]
+            affected = st.number_input("Roughly how many people are affected?", min_value=1, value=3200, step=100)
+            zone = st.selectbox("Time zone", list(ZONES))
+            tz = timezone(timedelta(hours=ZONES[zone]))
+            now = datetime.now(tz).replace(tzinfo=None, second=0, microsecond=0)
+            c1, c2 = st.columns(2)
+            d = c1.date_input("When did you find out?", value=(now - timedelta(hours=20)).date(), format="DD/MM/YYYY")
+            t = c2.time_input("Time", value=time(9, 30), step=900)
+            protected = st.checkbox("The data was encrypted, or we have already made serious harm unlikely")
+            st.caption("Pre-filled example: Kopi Cloud, a 40-person SaaS firm, left a storage bucket open and exposed "
+                       "3,200 customer records with names, emails and ID numbers.")
+    if not countries:
+        with right:
+            st.markdown('<div class="banner info">Pick at least one country.</div>', unsafe_allow_html=True)
+        return
+    s = Scenario(countries=countries, data_types=picked or ["contact"], affected=int(affected),
+                 found_at=datetime.combine(d, t), role=role, protected=protected)
+    results = run(s, reqs)
+
+    with right:
+        st.markdown("### What this means")
+        cards = []
+        for a in results:
+            if not a.in_force:
+                tag, txt = '<span class="tag t-amber">Not yet in force</span>', a.note
+            elif role == "processor":
+                tag, txt = '<span class="tag t-grey">Tell your client</span>', a.note
+            elif a.notifiable:
+                tag, txt = '<span class="tag t-red">Must report</span>', "Reportable because " + "; ".join(a.why) + "."
+            else:
+                tag, txt = '<span class="tag t-green">No report needed</span>', "Below the thresholds. Keep a record of your assessment."
+            cards.append(f'<div class="vcard"><div class="h">{flag(a.country)}{COUNTRIES[a.country]}{tag}</div>'
+                         f'<div class="s">{esc(txt)}</div></div>')
+        st.markdown(f'<div class="verdict">{"".join(cards)}</div>', unsafe_allow_html=True)
+
+        dated = sorted([(x.due, a.country, x) for a in results for x in a.steps if x.due and x.applies and a.in_force],
+                       key=lambda z: z[0])
+        if dated:
+            st.markdown("### Deadlines")
+            items = "".join(
+                f'<div class="tl-item {"past" if due < now else ""}"><div class="tl-when">{fmt_dt(due)}'
+                f'<span class="rel">{rel(due, now)}</span></div>'
+                f'<div class="tl-what">{flag(c)}{esc(x.title)}</div></div>' for due, c, x in dated)
+            st.markdown(f'<div class="tl">{items}</div>', unsafe_allow_html=True)
+            st.caption(f"Times in {zone.split(' (')[0]}. Singapore's PDPC clock runs from when you finish your assessment; "
+                       "the date shown assumes you finish it the day you find out.")
+
+    st.markdown("## Your checklist")
+    tabs = st.tabs([COUNTRIES[a.country] for a in results] + ["Shared and unique duties"])
+    for tab, a in zip(tabs, results):
+        with tab:
+            if a.note:
+                st.markdown(f'<div class="banner {"info" if a.in_force else ""}">{esc(a.note)}</div>', unsafe_allow_html=True)
+            for x in a.steps:
+                off = not x.applies or not a.in_force
+                due = f"<b>{fmt_dt(x.due)}</b>" if x.due and not off else ""
+                why = f'<div class="why">{esc(x.reason)}</div>' if not x.applies and x.reason else ""
+                st.markdown(
+                    f'<div class="step {"off" if off else ""}"><div class="icw">{ICON[x.audience]}</div>'
+                    f'<div><div class="t">{esc(x.title)}</div><div class="d">{esc(x.detail)}</div>{why}'
+                    f'<div class="src">{sources(x.req_ids, reqs)}</div></div>'
+                    f'<div class="due">{due}<span>{esc(x.due_text)}</span></div></div>', unsafe_allow_html=True)
+    with tabs[-1]:
+        st.markdown(matrix(results), unsafe_allow_html=True)
+        st.caption("Shared: every selected country has a duty of this kind, though deadlines and triggers differ. "
+                   "Unique: only one country has it.")
+    st.write("")
+    st.download_button("Download this checklist", checklist_text(s, results, zone), file_name="breach-checklist.txt")
+
+
+def matrix(results):
+    rows = []
+    for aud, label in AUDIENCE.items():
+        cells, have = [], 0
+        for a in results:
+            steps = [x for x in a.steps if x.audience == aud]
+            if steps:
+                have += 1
+                txt = "<br>".join(f"{esc(x.title)}<br><span style='color:#5b6470'>{esc(x.due_text)}</span>" for x in steps)
+                if not a.in_force:
+                    txt += '<br><span class="badge">not yet in force</span>'
+                cells.append(f"<td>{txt}</td>")
+            else:
+                cells.append('<td class="na">No duty</td>')
+        if have == 0:
+            continue
+        kind = "Shared" if have == len(results) else "Unique" if have == 1 else "Partly shared"
+        rows.append(f"<tr><td><b>{label}</b><br><span class='badge' style='margin-left:0'>{kind}</span></td>{''.join(cells)}</tr>")
+    head = "".join(f"<th>{flag(a.country)}{COUNTRIES[a.country]}</th>" for a in results)
+    return f'<table class="mx"><tr><th>Who you tell</th>{head}</tr>{"".join(rows)}</table>'
+
+
+def checklist_text(s, results, zone):
+    reqs = load_reqs().set_index("req_id")
+    lines = ["BreachMap checklist (research prototype, not legal advice)",
+             f"Breach found: {fmt_dt(s.found_at)} ({zone}) | People affected: {s.affected:,}", ""]
+    for a in results:
+        lines.append(f"== {COUNTRIES[a.country]} ==")
+        if a.note:
+            lines.append(a.note)
+        for x in a.steps:
+            mark = "[ ]" if x.applies and a.in_force else "[n/a]"
+            due = f" | due {fmt_dt(x.due)}" if x.due and x.applies else ""
+            lines.append(f"{mark} {x.title} | {x.due_text}{due}")
+            for r in dict.fromkeys(x.req_ids):
+                lines.append(f"      {reqs.loc[r].instrument} {reqs.loc[r].provision}: {reqs.loc[r].source_url}")
+        lines.append("")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- Compare
+def duty_html(r, extra=""):
+    meta = " · ".join(x for x in [f"Deadline: {esc(r.deadline)}" if r.deadline else "",
+                                  f"When: {esc(r.trigger)}" if r.trigger else ""] if x)
+    status = '<span class="badge">not yet in force</span>' if r.in_force == "not_yet" else ""
+    return (f'<div class="duty"><div class="ref">{esc(r.instrument)}, {esc(r.provision)}'
+            f'<span class="badge">{esc(r.binding)}</span>{status}</div><div class="sum">{esc(r.plain_summary)}</div>'
+            f'<div class="meta">{meta}</div><div class="meta" style="margin-top:.3rem">'
+            f'<a href="{esc(r.source_url)}" target="_blank">Official source {ICON["external"]}</a></div>{extra}</div>')
 
 
 def page_compare():
-    st.markdown("""<div class="bm-hero"><h1>🗺️ BreachMap</h1>
-<p>What a small company must do after a data breach, compared across Singapore, Malaysia and India.</p></div>""",
-                unsafe_allow_html=True)
-    st.markdown("""<div class="bm-scn"><b>Scenario: Kopi Cloud</b>, a 40-person SaaS company, finds that a misconfigured
-storage bucket exposed 3,200 customer records (names, emails, ID numbers). It has customers in two countries.
-What does it have to do, and where do the rules differ?</div>""", unsafe_allow_html=True)
     reqs = load_reqs()
+    st.markdown('<div class="eyebrow">Compare laws</div>', unsafe_allow_html=True)
+    st.markdown("# Where do the breach rules overlap?")
+    st.markdown('<p class="lead">Pick two countries. AI matches each duty to the closest duty in the other country '
+                '(majority of three runs). A duty with no match is a gap you have to handle separately.</p>', unsafe_allow_html=True)
     c1, c2, _ = st.columns([1, 1, 2])
-    a = c1.selectbox("Country A", list(COUNTRIES), format_func=lambda c: f"{FLAGS[c]} {COUNTRIES[c]}", index=0)
-    b = c2.selectbox("Country B", [c for c in COUNTRIES if c != a],
-                     format_func=lambda c: f"{FLAGS[c]} {COUNTRIES[c]}", index=0)
+    a = c1.selectbox("Country A", list(COUNTRIES), format_func=COUNTRIES.get, index=0)
+    b = c2.selectbox("Country B", [c for c in COUNTRIES if c != a], format_func=COUNTRIES.get, index=0)
     ai = load_ai()
-    if ai is None:
-        st.warning("No saved AI results yet. Run `python -m pipeline.label --run 1`.")
-        return
     ai = ai[ai.ai.isin(["Same", "Partial"])]
-    ai = ai[((ai.req_id_a.str[:2] == a) & (ai.req_id_b.str[:2] == b)) |
-            ((ai.req_id_a.str[:2] == b) & (ai.req_id_b.str[:2] == a))]
+    ai = ai[((ai.req_id_a.str[:2] == a) & (ai.req_id_b.str[:2] == b)) | ((ai.req_id_a.str[:2] == b) & (ai.req_id_b.str[:2] == a))]
+    idx = reqs.set_index("req_id")
 
     def matches(rid):
         m = ai[(ai.req_id_a == rid) | (ai.req_id_b == rid)]
-        return [(row.req_id_b if row.req_id_a == rid else row.req_id_a, row.ai, row.reason, row.runs_agree)
-                for row in m.itertuples()]
+        return [(x.req_id_b if x.req_id_a == rid else x.req_id_a, x.ai, x.reason) for x in m.itertuples()]
 
     ra, rb = reqs[reqs.country == a], reqs[reqs.country == b]
-    same = (ai.ai == "Same").sum()
-    gaps_a = sum(1 for r in ra.req_id if not matches(r))
-    gaps_b = sum(1 for r in rb.req_id if not matches(r))
-    k = st.columns(4)
-    k[0].metric("🟢 Same duty", int(same))
-    k[1].metric("🟡 Partly the same", int(len(ai) - same))
-    k[2].metric(f"Only in {COUNTRIES[a]}", gaps_a)
-    k[3].metric(f"Only in {COUNTRIES[b]}", gaps_b)
-
-    def fastest(rows):
-        r = rows[rows.theme == "notify_regulator"]
-        r = r[r.deadline.str.contains(r"\d", regex=True)]
-        return r.iloc[0] if len(r) else None
-
-    fa, fb = fastest(ra), fastest(rb)
-    if fa is not None and fb is not None:
-        st.info(f"⏱ **Regulator deadline:** {FLAGS[a]} {COUNTRIES[a]}: {fa.deadline} ({fa.provision}) · "
-                f"{FLAGS[b]} {COUNTRIES[b]}: {fb.deadline} ({fb.provision})")
-
-    only_gaps = st.toggle("Show only differences and gaps", value=False)
-    for theme, (icon, title) in THEMES.items():
+    vals = [(ai.ai == "Same").sum(), (ai.ai == "Partial").sum(),
+            sum(not matches(r) for r in ra.req_id), sum(not matches(r) for r in rb.req_id)]
+    for col, v, l in zip(st.columns(4), vals, ["Same duty", "Partly the same", f"Only in {COUNTRIES[a]}", f"Only in {COUNTRIES[b]}"]):
+        col.markdown(f'<div class="kpi"><div class="v">{v}</div><div class="l">{l}</div></div>', unsafe_allow_html=True)
+    st.write("")
+    for theme, title in THEMES.items():
         ta, tb = ra[ra.theme == theme], rb[rb.theme == theme]
         if ta.empty and tb.empty:
             continue
-        st.markdown(f'<div class="theme-h">{icon} {title}</div>', unsafe_allow_html=True)
-        cols = st.columns(2)
+        st.markdown(f"### {title}")
+        cols = st.columns(2, gap="medium")
         for col, rows, here, other in ((cols[0], ta, a, b), (cols[1], tb, b, a)):
             with col:
-                st.markdown(f"**{FLAGS[here]} {COUNTRIES[here]}**")
+                st.markdown(f"<div style='font-weight:600;margin-bottom:.4rem'>{flag(here)}{COUNTRIES[here]}</div>",
+                            unsafe_allow_html=True)
                 if rows.empty:
-                    st.caption("No duty in this category.")
+                    st.markdown('<div class="duty" style="color:#9aa0a6">No duty in this category.</div>', unsafe_allow_html=True)
                 for r in rows.itertuples():
                     ms = matches(r.req_id)
-                    if only_gaps and any(lab == "Same" for _, lab, _, _ in ms):
-                        continue
-                    extra = ""
+                    extra = "".join(
+                        f'<div class="match {lab}"><b>{lab}</b> as {esc(idx.loc[rid].instrument.split(" (")[0])} '
+                        f'{esc(idx.loc[rid].provision)}. {esc(reason)}</div>' for rid, lab, reason in ms)
                     if not ms:
-                        extra = f'<div class="m m-gap">🔴 <b>Gap:</b> no matching duty in {COUNTRIES[other]}</div>'
-                    for rid, lab, reason, agree in ms:
-                        icon_m = "🟢" if lab == "Same" else "🟡"
-                        flag = " · <i>AI runs disagreed</i>" if not agree else ""
-                        extra += (f'<div class="m m-{lab}">{icon_m} <b>{lab}</b> as <code>{esc(rid)}</code>{flag}'
-                                  f'<br>{esc(reason)}</div>')
-                    duty_card(r, r.req_id, extra)
-    st.caption("Matches are AI labels (majority of 3 Gemini runs). The Validation lab shows how far to trust them.")
+                        extra = f'<div class="match gap"><b>Gap.</b> No matching duty in {COUNTRIES[other]}.</div>'
+                    st.markdown(duty_html(r, extra), unsafe_allow_html=True)
 
 
-def page_validation():
-    st.markdown("""<div class="bm-hero"><h1>🔬 Validation lab</h1>
-<p>How often does the AI's matching agree with a human who read the law?</p></div>""", unsafe_allow_html=True)
+# ---------------------------------------------------------------- Validation
+def page_validate():
+    st.markdown('<div class="eyebrow">Validation</div>', unsafe_allow_html=True)
+    st.markdown("# Can you trust the AI matching?")
+    st.markdown('<p class="lead">A person read pairs of duties and labelled them Same, Partial or Different without seeing '
+                'the AI. These scores compare the AI with that person. Both test sets are small pilots.</p>', unsafe_allow_html=True)
     files = sorted((f for f in RESULTS.glob("metrics_*.json") if "_" not in f.stem[8:]), reverse=True)
-    if not files:
-        st.warning("No evaluation yet. Finish hand labels, then run `python -m pipeline.evaluate --name pilot2 ...`.")
-        return
     names = [f.stem.replace("metrics_", "") for f in files]
     name = st.radio("Test set", names, horizontal=True,
-                    format_func=lambda n: n.replace("pilot", "Pilot ") + (" (trial run)" if n == "pilot1" else ""))
+                    format_func=lambda n: {"pilot2": "Pilot 2 (13 random pairs)", "pilot1": "Pilot 1 (trial run, 12 pairs)"}.get(n, n))
     m = json.loads((RESULTS / f"metrics_{name}.json").read_text())
     ev = pd.read_csv(RESULTS / f"eval_pairs_{name}.csv")
-    llm, emb, con = m["llm_majority"], m["embedding_baseline"], m["consistency"]
-    allc = m.get("consistency_all_pairs", {"pairs": llm["n"], "all_agree_share": con["all_agree_share"]})
+    llm, emb = m["llm_majority"], m["embedding_baseline"]
+    allc = m.get("consistency_all_pairs", {"pairs": llm["n"], "all_agree_share": m["consistency"]["all_agree_share"]})
     n = llm["n"]
-    k = st.columns(4)
-    k[0].metric("Exact label agreement", f"{round(llm['accuracy'] * n)} / {n}", f"{llm['accuracy']:.0%}", delta_color="off")
-    k[1].metric("Match vs no-match agreement", f"{round(m.get('match_agreement', 0) * n)} / {n}",
-                f"{m.get('match_agreement', 0):.0%}", delta_color="off")
-    k[2].metric("Cohen's kappa", f"{llm['cohen_kappa']:.2f}")
-    k[3].metric(f"Same answer in all 3 runs", f"{allc['all_agree_share']:.0%}", f"{allc['pairs']} pairs", delta_color="off")
-    st.caption(f"Scored on {m.get('scope')}: {n} pairs hand-labelled by one person. Model {m['model']}, prompt "
-               f"{m['prompt_version']}. A larger, double-labelled test set is future work.")
+    vals = [(f"{round(llm['accuracy'] * n)} / {n}", "Exact label agreement"),
+            (f"{round(m.get('match_agreement', 0) * n)} / {n}", "Match vs no-match agreement"),
+            (f"{llm['cohen_kappa']:.2f}", "Cohen's kappa"),
+            (f"{allc['all_agree_share']:.0%}", f"Same answer in all 3 runs ({allc['pairs']} pairs)")]
+    for col, (v, l) in zip(st.columns(4), vals):
+        col.markdown(f'<div class="kpi"><div class="v">{v}</div><div class="l">{l}</div></div>', unsafe_allow_html=True)
+    st.caption(f"Scored on {m.get('scope')}. One labeller. Model {m['model']}, prompt {m['prompt_version']}.")
 
-    t1, t2, t3 = st.tabs(["📊 Scores", "🔎 Every pair", "❌ Look at a mistake"])
-    with t1:
-        left, right = st.columns(2)
-        with left:
-            st.markdown("**AI vs embeddings-only baseline**")
-            comp = pd.DataFrame({
-                "LLM (Gemini)": [llm["accuracy"], m.get("match_agreement", float("nan")),
-                                 llm["match_binary"]["precision"], llm["match_binary"]["recall"], llm["cohen_kappa"]],
-                "Embeddings only": [emb["accuracy"], float("nan"), emb["match_binary"]["precision"],
-                                    emb["match_binary"]["recall"], emb["cohen_kappa"]]},
-                index=["Exact agreement", "Match agreement", "Match precision", "Match recall", "Kappa"])
-            st.dataframe(comp.style.format("{:.2f}", na_rep="–"), width="stretch")
-            st.caption("Baseline thresholds are tuned on the same pairs, so the baseline is optimistic.")
-        with right:
-            st.markdown("**Confusion matrix** (rows = human, columns = AI)")
-            cm = pd.DataFrame(llm["confusion"], index=[f"Human: {l}" for l in LABELS], columns=[f"AI: {l}" for l in LABELS])
-            top = max(1, cm.values.max())
-            shade = lambda v: f"background-color: rgba(29,79,122,{0.08 + 0.7 * v / top:.2f}); color: {'#fff' if v / top > .5 else '#101828'}"
-            st.dataframe(cm.style.map(shade), width="stretch")
-    with t2:
-        show = st.radio("Show", ["All pairs", "Disagreements", "AI runs disagreed"], horizontal=True)
-        view = ev if show == "All pairs" else ev[~ev.correct] if show == "Disagreements" else ev[~ev.runs_agree]
-        st.dataframe(view[["pair_id", "req_id_a", "req_id_b", "hand", "ai", "embed_pred", "cosine", "ai_reason"]]
-                     .rename(columns={"hand": "human", "embed_pred": "embeddings"}), hide_index=True, width="stretch")
-    with t3:
-        wrong = ev[~ev.correct]
-        if wrong.empty:
-            st.success("No disagreements in this set.")
-        else:
-            pid = st.selectbox("Pair", wrong.pair_id)
-            w = wrong[wrong.pair_id == pid].iloc[0]
-            st.markdown(f"Human said **{w.hand}**, AI said **{w.ai}**.  \nAI reason: _{w.ai_reason}_")
-            idx = load_reqs().set_index("req_id")
-            c1, c2 = st.columns(2)
-            for col, rid in ((c1, w.req_id_a), (c2, w.req_id_b)):
-                with col:
-                    r = idx.loc[rid]
-                    st.markdown(f"**{FLAGS[r.country]} {COUNTRIES[r.country]}**")
-                    duty_card(r, rid)
+    st.markdown("### AI against an embeddings-only baseline")
+    comp = pd.DataFrame({
+        "LLM (Gemini)": [llm["accuracy"], m.get("match_agreement"), llm["match_binary"]["precision"],
+                         llm["match_binary"]["recall"], llm["cohen_kappa"]],
+        "Embeddings only": [emb["accuracy"], float("nan"), emb["match_binary"]["precision"], emb["match_binary"]["recall"],
+                            emb["cohen_kappa"]]},
+        index=["Exact agreement", "Match agreement", "Match precision", "Match recall", "Kappa"])
+    c1, c2 = st.columns([3, 2], gap="large")
+    c1.dataframe(comp.style.format("{:.2f}", na_rep="–"), width="stretch")
+    cm = pd.DataFrame(llm["confusion"], index=[f"Human: {l}" for l in LABELS], columns=[f"AI: {l}" for l in LABELS])
+    c2.dataframe(cm, width="stretch")
+    st.caption("Baseline thresholds are tuned on the same pairs, so the baseline is optimistic. "
+               "Right: rows are the human label, columns the AI label.")
+
+    st.markdown("### Every pair")
+    show = st.radio("Show", ["All pairs", "Disagreements only"], horizontal=True)
+    view = ev if show == "All pairs" else ev[~ev.correct]
+    idx = load_reqs().set_index("req_id")
+    view = view.assign(duty_a=view.req_id_a.map(idx.plain_summary), duty_b=view.req_id_b.map(idx.plain_summary))
+    st.dataframe(view[["pair_id", "duty_a", "duty_b", "hand", "ai", "ai_reason"]]
+                 .rename(columns={"pair_id": "Pair", "duty_a": "Duty A", "duty_b": "Duty B", "hand": "Human",
+                                  "ai": "AI", "ai_reason": "AI reason"}), hide_index=True, width="stretch")
 
 
+# ---------------------------------------------------------------- Method
+def page_method():
+    st.markdown('<div class="eyebrow">Method</div>', unsafe_allow_html=True)
+    st.markdown("# How BreachMap works")
+    st.markdown("""
+<div class="panel">
+<p><b>Research question.</b> How accurately and consistently can AI match data breach duties across different countries' laws?</p>
+<p><b>1. Requirement library.</b> 30 breach duties from Singapore, Malaysia and India, taken only from statutes, regulations
+and regulator guidelines. Each has the source text, a plain summary, its deadline and trigger, whether it is binding law or
+guidance, and whether it is in force.</p>
+<p><b>2. Breach response planner.</b> Applies the thresholds and deadlines in those duties to your situation: Singapore's
+significant-harm and 500-person tests, Malaysia's significant-harm and 1,000-person tests, and India's report-every-breach rule.</p>
+<p><b>3. AI matching.</b> Embeddings shortlist similar duties across countries. A language model (Gemini) then labels each
+pair Same, Partial or Different with a reason. It runs three times so consistency can be measured.</p>
+<p><b>4. Validation.</b> A person labels pairs without seeing the AI, and the two are compared.</p>
+<p style="margin-bottom:0"><b>Limits.</b> Breach duties only. The planner simplifies the rules. Small pilot test sets with
+one labeller. India's DPDP duties are not yet in force. Malaysia's 72-hour and 7-day deadlines come from a Commissioner
+guideline. Laws change, and some summaries are still being checked word for word against the source.</p>
+</div>""", unsafe_allow_html=True)
+
+
+# ---------------------------------------------------------------- Labelling (footer link)
 def page_label():
-    st.markdown("""<div class="bm-hero"><h1>✍️ Label pairs</h1>
-<p>Read both duties and decide: Same, Partial or Different. AI answers are never shown here.</p></div>""",
+    st.markdown("# Labelling tool")
+    st.markdown('<div class="banner">Label from the legal text only. Do not open the other pages until you have finished.</div>',
                 unsafe_allow_html=True)
-    st.warning("Label from the legal text only. Don't open the Comparison or Validation pages until you've finished.")
-    which = st.selectbox("Label set", list(LABEL_FILES))
-    path = DATA / LABEL_FILES[which]
+    files = {"Pilot 2 (13 pairs)": "hand_labels_pilot2.csv", "Full list (64 pairs)": "hand_labels.csv"}
+    path = DATA / files[st.selectbox("Label set", list(files))]
     lab = pd.read_csv(path, dtype=str).fillna("")
     idx = load_reqs().set_index("req_id")
     done = (lab.label != "").sum()
     st.progress(done / len(lab), text=f"{done} of {len(lab)} labelled")
     who = st.text_input("Your name", value=st.session_state.get("who", ""))
     st.session_state.who = who
-    st.markdown("**Same**: same duty, same trigger, comparable deadline · **Partial**: same purpose but a different "
-                "trigger, deadline, scope or audience · **Different**: a different duty")
     todo = lab.index[lab.label == ""]
-    start = int(todo[0]) if len(todo) else 0
-    choice = st.selectbox("Pair", lab.pair_id, index=start,
-                          format_func=lambda p: f"{p} {'✓' if lab.loc[lab.pair_id == p, 'label'].iloc[0] else ''}")
+    choice = st.selectbox("Pair", lab.pair_id, index=int(todo[0]) if len(todo) else 0)
     row = lab[lab.pair_id == choice].iloc[0]
-    c1, c2 = st.columns(2)
-    for col, rid in ((c1, row.req_id_a), (c2, row.req_id_b)):
+    for col, rid in zip(st.columns(2), (row.req_id_a, row.req_id_b)):
         r = idx.loc[rid]
-        with col:
-            st.markdown(f"**{FLAGS[r.country]} {COUNTRIES[r.country]}** · {r.instrument}, {r.provision}")
-            st.markdown(f"> {r.duty_text}")
-            st.caption(f"Trigger: {r.trigger or '–'} · Deadline: {r.deadline or '–'} · Who: {r.duty_holder}")
-    current = row.label if row.label in LABELS else None
-    label = st.radio("Label", LABELS, index=LABELS.index(current) if current else None, horizontal=True)
+        col.markdown(f"<div class='duty'><div class='ref'>{flag(r.country)}{COUNTRIES[r.country]} · {esc(r.instrument)}, "
+                     f"{esc(r.provision)}</div><p>{esc(r.duty_text)}</p><div class='meta'>Trigger: {esc(r.trigger or '-')} · "
+                     f"Deadline: {esc(r.deadline or '-')}</div></div>", unsafe_allow_html=True)
+    cur = row.label if row.label in LABELS else None
+    label = st.radio("Label", LABELS, index=LABELS.index(cur) if cur else None, horizontal=True)
     note = st.text_input("Note (optional)", value=row.note)
     if st.button("Save and next", type="primary", disabled=not (label and who)):
         lab.loc[lab.pair_id == choice, ["label", "labeller", "note"]] = [label, who, note]
         lab.to_csv(path, index=False)
         st.rerun()
-    if len(todo) == 0:
-        st.success(f"All done. Push `{path.relative_to(ROOT)}` to GitHub.")
 
 
-st.sidebar.markdown("## 🗺️ BreachMap")
-page = st.sidebar.radio("View", ["Comparison", "Validation lab", "Label pairs"])
-st.sidebar.divider()
-st.sidebar.caption("🇸🇬 Singapore · 🇲🇾 Malaysia · 🇮🇳 India · breach duties only")
-st.sidebar.caption(DISCLAIMER)
-{"Comparison": page_compare, "Validation lab": page_validation, "Label pairs": page_label}[page]()
+page = st.query_params.get("page", "respond")
+if page not in PAGES and page != "label":
+    page = "respond"
+st.markdown(navbar(page, PAGES), unsafe_allow_html=True)
+{"respond": page_respond, "compare": page_compare, "validate": page_validate, "method": page_method,
+ "label": page_label}[page]()
+st.markdown(footer(), unsafe_allow_html=True)

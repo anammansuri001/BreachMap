@@ -1,7 +1,4 @@
+# Needed to run the app (and on Streamlit Community Cloud)
 streamlit>=1.40
 pandas>=2.2
 numpy>=1.26
-scikit-learn>=1.5
-google-genai>=1.0
-python-dotenv>=1.0
-sentence-transformers>=3.0   # only for EMBED_BACKEND=sbert
