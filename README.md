@@ -44,9 +44,24 @@ Every LLM answer is cached in `results/llm_cache.jsonl`, so re-runs cost nothing
 ### Pilot 2 (main result)
 13 pairs drawn at random (seed 20261215) from the 52 pairs outside Pilot 1: P017, P020, P021, P027, P030, P034, P035, P044, P045, P046, P047, P053, P058. Selection did not use AI labels, similarity scores or any other information. Labels go in `data/hand_labels_pilot2.csv`, scored with `python -m pipeline.evaluate --labels data/hand_labels_pilot2.csv --name pilot2`.
 
-_Results pending._
+| Pilot 2, 13 pairs | LLM (majority of 3 runs) | Embeddings only |
+|---|---|---|
+| Exact label agreement (Same / Partial / Different) | 10 of 13 (77%) | 11 of 13 (85%) |
+| Match vs no-match agreement | 12 of 13 (92%) | 11 of 13 (85%) |
+| "Is a match" precision / recall | 75% / 100% | 100% / 33% |
+| Cohen's kappa | 0.47 | 0.46 |
 
-**Caveat:** before labelling Pilot 2, the labeller had been sent a list of AI labels that included 4 of these 13 pairs (P027, P044, P047, P053). Results are reported for all 13 pairs and for the 9 pairs that were never shown.
+- **Consistency:** all 3 runs gave the same label on all 13 pairs.
+- **Label mix:** the human labelled 10 pairs Different, 2 Same and 1 Partial, so most of the set tests whether the AI can recognise unrelated duties. It labelled all 10 of those Different except one.
+- **The 3 disagreements are about degree, not direction:**
+  - P027: Singapore s 26C(3)(a) against the Malaysian guideline para 12. Human said Partial, AI said Same. Singapore puts the duty on the processor by statute, while Malaysia puts it in the controller's contract.
+  - P053: Malaysia s 12B(1) against India r 7(2)(a). Human said Same, AI said Partial, because the triggers differ ("reason to believe" vs "becoming aware").
+  - P044: Singapore's exception in s 26D(5) against Malaysia s 12B(2). Human said Different, AI said Partial.
+- **Unseen subset:** on the 9 pairs that were never shown with AI labels, the LLM agreed with the human on all 9. All 9 were labelled Different, though, so this subset only tests whether the AI rejects unrelated duties.
+- **Against the baseline:** embeddings alone score slightly higher on exact labels, but find only 1 of the 3 real matches. The LLM finds all 3, at the cost of one extra match the human did not see. Its thresholds were tuned on these same pairs, so the baseline is optimistic.
+- 13 pairs from one labeller is a pilot, not a benchmark. Numbers in `results/metrics_pilot2.json` and `results/metrics_pilot2_unseen.json`.
+
+**Caveat:** before labelling Pilot 2, the labeller had been sent a list of AI labels that included 4 of these 13 pairs (P027, P044, P047, P053). Results are reported for all 13 pairs and for the 9 pairs that were never shown (`data/hand_labels_pilot2_unseen.csv`, the same labels with those 4 rows removed).
 
 ### Pilot 1 (trial run)
 The first hand-labelled reference was a **pilot set of 12 pairs (P001 to P012)**, labelled blind by one person before any AI output was seen. The other 52 pairs were labelled in a rushed pass and are excluded from scoring, because they are not a reliable reference. Run with `python -m pipeline.evaluate --pairs P001-P012 --name pilot1`. Full numbers in `results/metrics_pilot1.json`, and every disagreement in [`results/disagreements.md`](results/disagreements.md).

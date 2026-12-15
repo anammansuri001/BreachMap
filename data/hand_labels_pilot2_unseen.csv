@@ -1,0 +1,10 @@
+pair_id,req_id_a,req_id_b,label,labeller,note
+P017,SG-NOT-02,MY-IND-02,Different,Anam,
+P020,SG-REC-01,MY-CTL-01,Different,Anam,
+P021,SG-REC-01,MY-IND-02,Different,Anam,
+P030,SG-CTL-01,IN-NOT-03,Different,Anam,
+P034,SG-NOT-04,MY-IND-01,Different,Anam,
+P035,SG-NOT-04,MY-REC-01,Different,Anam,
+P045,SG-IND-03,IN-SEC-02,Different,Anam,
+P046,SG-IND-03,IN-IND-02,Different,Anam,
+P058,MY-CTL-01,IN-CTL-01,Different,Anam,

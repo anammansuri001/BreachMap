@@ -1,0 +1,124 @@
+{
+  "llm_majority": {
+    "n": 9,
+    "accuracy": 1.0,
+    "cohen_kappa": NaN,
+    "per_label": {
+      "Same": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "support": 0
+      },
+      "Partial": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "support": 0
+      },
+      "Different": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 9
+      }
+    },
+    "macro_f1": 0.3333333333333333,
+    "match_binary": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    "confusion": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        9
+      ]
+    ]
+  },
+  "llm_per_run": {
+    "run1": 1.0,
+    "run2": 1.0,
+    "run3": 1.0
+  },
+  "embedding_baseline": {
+    "n": 9,
+    "accuracy": 1.0,
+    "cohen_kappa": NaN,
+    "per_label": {
+      "Same": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "support": 0
+      },
+      "Partial": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "support": 0
+      },
+      "Different": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 9
+      }
+    },
+    "macro_f1": 0.3333333333333333,
+    "match_binary": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    "confusion": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        9
+      ]
+    ],
+    "thresholds": [
+      0.798,
+      0.798
+    ]
+  },
+  "consistency": {
+    "runs": 3,
+    "all_agree_share": 1.0,
+    "fleiss_kappa": 1.0
+  },
+  "consistency_all_pairs": {
+    "pairs": 64,
+    "all_agree_share": 0.96875
+  },
+  "match_agreement": 1.0,
+  "hand_label_counts": {
+    "Different": 9
+  },
+  "scope": "all labelled pairs in hand_labels_pilot2_unseen.csv",
+  "name": "pilot2_unseen",
+  "model": "gemini-3.5-flash-lite",
+  "prompt_version": "v1"
+}

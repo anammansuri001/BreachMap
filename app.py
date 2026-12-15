@@ -185,7 +185,7 @@ What does it have to do, and where do the rules differ?</div>""", unsafe_allow_h
 def page_validation():
     st.markdown("""<div class="bm-hero"><h1>🔬 Validation lab</h1>
 <p>How often does the AI's matching agree with a human who read the law?</p></div>""", unsafe_allow_html=True)
-    files = sorted(RESULTS.glob("metrics_*.json"), reverse=True)
+    files = sorted((f for f in RESULTS.glob("metrics_*.json") if "_" not in f.stem[8:]), reverse=True)
     if not files:
         st.warning("No evaluation yet. Finish hand labels, then run `python -m pipeline.evaluate --name pilot2 ...`.")
         return
