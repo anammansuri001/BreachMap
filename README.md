@@ -35,28 +35,32 @@ Every LLM answer is cached in `results/llm_cache.jsonl`, so re-runs cost nothing
 ## Method
 1. **Collect.** Duties were taken from statutes, regulations and regulator guidelines only (links in the CSV). Rows marked `text_status=draft` still need their wording checked word for word against the source.
 2. **Shortlist.** Each duty is embedded (`gemini-embedding-001`; `all-MiniLM-L6-v2` via `EMBED_BACKEND=sbert`). For every duty we keep the most similar duty in each other country, plus 20 random cross-country pairs so the *Different* label is tested. This gave 64 pairs.
-3. **Hand labels.** One person labelled all pairs blind, from the legal text only, before seeing any AI output.
+3. **Hand labels.** One person labelled the pairs blind, from the legal text only, before seeing any AI output. Only P001 to P012 were labelled carefully, and those form the pilot reference set.
 4. **LLM labels.** `gemini-3.5-flash-lite` (free tier; Flash allows only 20 requests a day), temperature 0, prompt in `pipeline/label.py`, three runs.
 5. **Evaluate.** Majority vote of the three runs against hand labels. The embeddings-only baseline uses cosine thresholds tuned on the same pairs, so it is optimistic.
 
-## Results
-64 pairs, hand-labelled blind by one person (Anam), compared with the majority vote of 3 Gemini 3.5 Flash-Lite runs. Full numbers in `results/metrics.json`; every disagreement in [`results/disagreements.md`](results/disagreements.md).
+## Results (pilot check)
+The hand-labelled reference is a **pilot set of 12 pairs (P001 to P012)**, labelled blind by one person before any AI output was seen. The other 52 pairs were labelled in a rushed pass and are excluded from scoring, because they are not a reliable reference. Run with `python -m pipeline.evaluate --pairs P001-P012`. Full numbers in `results/metrics.json`, and every disagreement in [`results/disagreements.md`](results/disagreements.md).
 
-| | LLM (majority of 3 runs) | Embeddings only |
+| Pilot set, 12 pairs | LLM (majority of 3 runs) | Embeddings only |
 |---|---|---|
-| 3-way accuracy | 41% | 84% |
-| Cohen's kappa vs hand labels | -0.01 | -0.03 |
-| Macro F1 | 0.24 | 0.31 |
-| "Is a match" precision / recall | 14% / 56% | 0% / 0% |
+| Exact label agreement (Same / Partial / Different) | 3 of 12 (25%) | 9 of 12 (75%) |
+| Match vs no-match agreement | 7 of 12 (58%) | 10 of 12 (83%) |
+| "Is a match" precision / recall | 83% / 56% | 89% / 89% |
+| Cohen's kappa | -0.09 | 0.43 |
 
-- **Hand labels are very unbalanced:** 55 Different, 8 Same, 1 Partial. The embeddings baseline reaches 84% only by calling almost every pair Different, which is why its kappa is about zero. Accuracy alone is misleading on this set.
-- **The LLM and the hand labels mostly disagree on Partial.** The LLM called 28 pairs Partial, almost all of them duties on the same theme (for example Singapore's 3-day PDPC deadline against Malaysia's 72-hour Commissioner deadline), while the hand labels called those Different.
-- **Consistency is high:** all 3 runs gave the same label on 97% of pairs (Fleiss' kappa 0.96). Per-run accuracy: 41%, 39%, 41%.
-- **Caution:** all 9 non-Different hand labels fall in the first 12 pairs (P001 to P012), and pairs P013 to P064 are all labelled Different, including pairs on the same theme. This pattern is being re-checked. If labels are revised, the blind first pass stays in git history (commit 269b792) and both passes will be reported.
+**Consistency:** all 3 LLM runs gave the same label on **97% of all 64 pairs** (62 of 64), and on 11 of the 12 pilot pairs. Consistency doesn't need hand labels, so it uses the full set.
+
+**What the disagreements show (9 of 12):**
+- **Same vs Partial (4 pairs).** These are judgement calls where the law is open to interpretation. Example: P008 pairs Singapore's duty to *assess* a suspected breach (PDPA s 26C(2)) with Malaysia's duty to *notify* the Commissioner (s 12B(1)). Both start when there is "reason to believe" a breach happened, but they ask for different actions, so the AI said Partial and the labeller said Same. P006, P007 and P009 are similar.
+- **AI says the duties are different (4 pairs).** P002, P010, P011 and P012 pair duties from different themes, such as security safeguards against notifying individuals. The AI labelled them Different and the labeller labelled them Same. The labeller read them as parts of one breach-response process, while the AI compared the literal duty.
+- **P005.** Singapore s 24 and India s 8(5) are both general security duties. The AI said Same and the labeller said Different. India's duty is not yet in force.
+
+**What this means:** the LLM is very consistent, but on this small pilot it is stricter than the human labeller and it often doesn't agree with them. The embeddings baseline scores higher here, but its thresholds were tuned on the same 12 pairs, so that score is optimistic. Twelve pairs from one labeller are too few to say which method is better. The next step is a properly sized test set labelled by two people, with a written labelling guide (see Limits).
 
 ## Limits
 - Only breach-related duties, three countries, 30 duties, 64 pairs.
-- One person's labels; no second labeller, so no inter-annotator agreement.
+- Pilot validation only: 12 hand-labelled pairs from one labeller, all involving two Singapore duties. No second labeller, so no inter-annotator agreement. Future work: 100+ pairs, two labellers, a shared labelling guide.
 - India's DPDP Act s 8 and DPDP Rules 2025 are notified but **not yet in force** (expected May 2027).
 - Malaysia's 72-hour and 7-day deadlines come from a Commissioner guideline, not the Act itself.
 - Laws and guidance change; the dataset records the date each source was checked.

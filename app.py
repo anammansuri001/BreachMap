@@ -141,7 +141,11 @@ def page_validation():
                 f"{llm['accuracy'] - emb['accuracy']:+.0%} vs embeddings alone")
     c[1].metric("Cohen's kappa vs hand labels", f"{llm['cohen_kappa']:.2f}")
     c[2].metric("Match precision / recall", f"{llm['match_binary']['precision']:.0%} / {llm['match_binary']['recall']:.0%}")
-    c[3].metric(f"Runs fully agree ({con['runs']} runs)", f"{con['all_agree_share']:.0%}")
+    allc = m.get("consistency_all_pairs", {"pairs": llm["n"], "all_agree_share": con["all_agree_share"]})
+    c[3].metric(f"Runs fully agree ({con['runs']} runs, {allc['pairs']} pairs)", f"{allc['all_agree_share']:.0%}")
+    st.info(f"**Pilot check.** Scored on {m.get('scope', 'all labelled pairs')}: {llm['n']} pairs hand-labelled blind by one person. "
+            f"Match / no-match agreement with the hand labels: {m.get('match_agreement', 0):.0%}. "
+            "A larger, double-labelled test set is future work.")
     st.caption(f"{llm['n']} pairs, hand-labelled blind by one person. Model: {m['model']}, prompt {m['prompt_version']}. "
                f"Embeddings baseline thresholds were tuned on the same pairs, so it is an optimistic baseline.")
 

@@ -1,6 +1,7 @@
 """Step 3: compare AI labels with blind hand labels.
 
-    python -m pipeline.evaluate
+    python -m pipeline.evaluate                    # all labelled pairs
+    python -m pipeline.evaluate --pairs P001-P012  # only a range of pairs
 
 Reads data/hand_labels.csv and results/ai_labels_run*.csv.
 Writes results/metrics.json and results/eval_pairs.csv (used by the app).
@@ -12,6 +13,7 @@ Metrics
 - Baseline: embeddings alone, cosine thresholds picked to maximise accuracy on this
   same set (so the baseline is optimistic, which makes the comparison fair to it)
 """
+import argparse
 import json
 
 import numpy as np
@@ -59,10 +61,15 @@ def embedding_baseline(cos, y_true):
     return best[2], best[1]
 
 
-def main():
+def main(pair_range=None):
     pairs = pd.read_csv(DATA / "pairs.csv")
     hand = pd.read_csv(DATA / "hand_labels.csv")
     hand = hand[hand.label.isin(LABELS)]
+    scope = "all labelled pairs"
+    if pair_range:
+        lo, hi = pair_range.split("-")
+        hand = hand[(hand.pair_id >= lo) & (hand.pair_id <= hi)]
+        scope = f"pairs {lo} to {hi}"
     runs = sorted(RESULTS.glob("ai_labels_run*.csv"))
     if hand.empty or not runs:
         raise SystemExit("Need hand labels and at least one AI run.")
@@ -87,7 +94,11 @@ def main():
         "embedding_baseline": {**scores(df.hand, df.embed_pred), "thresholds": thresholds},
         "consistency": {"runs": len(run_cols), "all_agree_share": float(df.runs_agree.mean()),
                         "fleiss_kappa": fleiss_kappa(table) if len(run_cols) > 1 else None},
+        "consistency_all_pairs": {"pairs": int(wide.shape[0]),
+                                  "all_agree_share": float((wide.nunique(axis=1) == 1).mean())},
+        "match_agreement": float(((df.hand != "Different") == (df.ai != "Different")).mean()),
         "hand_label_counts": df.hand.value_counts().to_dict(),
+        "scope": scope,
         "model": ai.model.iloc[0], "prompt_version": ai.prompt_version.iloc[0],
     }
     RESULTS.mkdir(exist_ok=True)
@@ -100,4 +111,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--pairs", help="range of pair ids to score, e.g. P001-P012")
+    main(ap.parse_args().pairs)
