@@ -94,11 +94,12 @@ def sources(req_ids, reqs):
 def page_respond():
     reqs = load_reqs()
     st.markdown(hero("respond", PAGES, "Breach response planner",
-                     "Had a data breach? Know <em>who to tell, and by when.</em>",
-                     "Describe what happened. BreachMap checks the breach rules in Singapore, Malaysia and India, "
-                     "turns every deadline into a date, and links each step to the law it comes from.",
-                     stats=[("3", "countries"), (str(len(reqs)), "legal duties mapped"), ("100%", "steps linked to official sources")]),
+                     "Breached? Know who to tell, <em>by&nbsp;when.</em>",
+                     "Tell us what leaked and when you found out. BreachMap reads the breach rules of Singapore, "
+                     "Malaysia and India and hands you a dated plan, with every step traced to the law.",
+                     art=True, chips=[("Singapore PDPA", "#f2603f"), ("Malaysia PDPA", "#ffc145"), ("India DPDP", "#a9d8c0")]),
                 unsafe_allow_html=True)
+    st.markdown('<div id="plan"></div>', unsafe_allow_html=True)
 
     st.markdown(section("01", "Describe the breach", "Pre-filled with the Kopi Cloud example. Change anything."), unsafe_allow_html=True)
     with st.form("scenario", border=False):
@@ -254,7 +255,7 @@ def duty_html(r, extra=""):
 
 def page_compare():
     reqs = load_reqs()
-    st.markdown(hero("compare", PAGES, "Compare laws", "Where do the breach rules <em>overlap?</em>",
+    st.markdown(hero("compare", PAGES, "Compare laws", "Where do the rules <em class=\"sun\">overlap?</em>",
                      "Pick two countries. AI matches each duty to the closest duty in the other country (majority of "
                      "three runs). A duty with no match is a gap you have to handle separately.", small=True),
                 unsafe_allow_html=True)
@@ -303,7 +304,7 @@ def page_compare():
 
 # ---------------------------------------------------------------- Validation
 def page_validate():
-    st.markdown(hero("validate", PAGES, "Validation", "Can you <em>trust</em> the AI matching?",
+    st.markdown(hero("validate", PAGES, "Validation", "Can you <em class=\"sun\">trust</em> the AI?",
                      "A person read pairs of duties and labelled them Same, Partial or Different without seeing the AI. "
                      "These scores compare the AI with that person. Both test sets are small pilots.", small=True),
                 unsafe_allow_html=True)
@@ -337,11 +338,11 @@ def page_validate():
             ("Cohen's kappa", llm["cohen_kappa"], emb["cohen_kappa"])]
     comp = "".join(f"<tr><td>{l}</td><td><b>{pct(a)}</b></td><td>{pct(b)}</td></tr>" for l, a, b in rows)
     top = max(1, max(max(r) for r in llm["confusion"]))
-    cm = "".join("<tr><td><b>Human: " + LABELS[i] + "</b></td>" + "".join(
-        f'<td style="text-align:center;font-weight:700;background:rgba(79,70,229,{0.06 + 0.6 * v / top:.2f});'
-        f'color:{"#fff" if v / top > .5 else "#0b1220"}">{v}</td>' for v in row) + "</tr>"
+    cm = "".join("<tr><td style=\"white-space:nowrap\"><b>Human: " + LABELS[i] + "</b></td>" + "".join(
+        f'<td style="text-align:center;font-weight:700;background:rgba(242,96,63,{0.08 + 0.8 * v / top:.2f});'
+        f'color:#13203a">{v}</td>' for v in row) + "</tr>"
                  for i, row in enumerate(llm["confusion"]))
-    c1, c2 = st.columns([3, 2], gap="large")
+    c1, c2 = st.columns([1, 1], gap="large")
     c1.markdown(f'<table class="mx"><tr><th></th><th>LLM (Gemini)</th><th>Embeddings only</th></tr>{comp}</table>',
                 unsafe_allow_html=True)
     c2.markdown('<table class="mx"><tr><th></th>' + "".join(f'<th style="text-align:center">AI: {l}</th>' for l in LABELS)
@@ -361,7 +362,7 @@ def page_validate():
 
 # ---------------------------------------------------------------- Method
 def page_method():
-    st.markdown(hero("method", PAGES, "Method", "How BreachMap <em>works</em>",
+    st.markdown(hero("method", PAGES, "Method", "How BreachMap <em class=\"sun\">works</em>",
                      "What the prototype does, how it was tested, and where it stops.", small=True), unsafe_allow_html=True)
     st.markdown("""
 <div class="panel">
@@ -382,7 +383,7 @@ guideline. Laws change, and some summaries are still being checked word for word
 
 # ---------------------------------------------------------------- Labelling (footer link)
 def page_label():
-    st.markdown(hero("label", PAGES, "Labelling tool", "Label pairs <em>blind</em>",
+    st.markdown(hero("label", PAGES, "Labelling tool", "Label pairs <em class=\"sun\">blind</em>",
                      "Read both duties and choose Same, Partial or Different. AI answers are never shown here.", small=True),
                 unsafe_allow_html=True)
     st.markdown('<div class="banner">Label from the legal text only. Do not open the other pages until you have finished.</div>',
