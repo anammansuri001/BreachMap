@@ -40,7 +40,19 @@ Every LLM answer is cached in `results/llm_cache.jsonl`, so re-runs cost nothing
 5. **Evaluate.** Majority vote of the three runs against hand labels. The embeddings-only baseline uses cosine thresholds tuned on the same pairs, so it is optimistic.
 
 ## Results
-_Filled in after evaluation._
+64 pairs, hand-labelled blind by one person (Anam), compared with the majority vote of 3 Gemini 3.5 Flash-Lite runs. Full numbers in `results/metrics.json`; every disagreement in [`results/disagreements.md`](results/disagreements.md).
+
+| | LLM (majority of 3 runs) | Embeddings only |
+|---|---|---|
+| 3-way accuracy | 41% | 84% |
+| Cohen's kappa vs hand labels | -0.01 | -0.03 |
+| Macro F1 | 0.24 | 0.31 |
+| "Is a match" precision / recall | 14% / 56% | 0% / 0% |
+
+- **Hand labels are very unbalanced:** 55 Different, 8 Same, 1 Partial. The embeddings baseline reaches 84% only by calling almost every pair Different, which is why its kappa is about zero. Accuracy alone is misleading on this set.
+- **The LLM and the hand labels mostly disagree on Partial.** The LLM called 28 pairs Partial, almost all of them duties on the same theme (for example Singapore's 3-day PDPC deadline against Malaysia's 72-hour Commissioner deadline), while the hand labels called those Different.
+- **Consistency is high:** all 3 runs gave the same label on 97% of pairs (Fleiss' kappa 0.96). Per-run accuracy: 41%, 39%, 41%.
+- **Caution:** all 9 non-Different hand labels fall in the first 12 pairs (P001 to P012), and pairs P013 to P064 are all labelled Different, including pairs on the same theme. This pattern is being re-checked. If labels are revised, the blind first pass stays in git history (commit 269b792) and both passes will be reported.
 
 ## Limits
 - Only breach-related duties, three countries, 30 duties, 64 pairs.
