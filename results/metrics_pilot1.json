@@ -120,6 +120,7 @@
     "Partial": 1
   },
   "scope": "pairs P001 to P012",
+  "name": "pilot1",
   "model": "gemini-3.5-flash-lite",
   "prompt_version": "v1"
 }

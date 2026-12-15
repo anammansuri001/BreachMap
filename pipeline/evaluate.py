@@ -1,7 +1,8 @@
 """Step 3: compare AI labels with blind hand labels.
 
     python -m pipeline.evaluate                    # all labelled pairs
-    python -m pipeline.evaluate --pairs P001-P012  # only a range of pairs
+    python -m pipeline.evaluate --pairs P001-P012 --name pilot1
+    python -m pipeline.evaluate --labels data/hand_labels_pilot2.csv --name pilot2
 
 Reads data/hand_labels.csv and results/ai_labels_run*.csv.
 Writes results/metrics.json and results/eval_pairs.csv (used by the app).
@@ -15,6 +16,8 @@ Metrics
 """
 import argparse
 import json
+
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -61,11 +64,11 @@ def embedding_baseline(cos, y_true):
     return best[2], best[1]
 
 
-def main(pair_range=None):
+def main(pair_range=None, labels_file=None, name=None):
     pairs = pd.read_csv(DATA / "pairs.csv")
-    hand = pd.read_csv(DATA / "hand_labels.csv")
+    hand = pd.read_csv(labels_file or DATA / "hand_labels.csv")
     hand = hand[hand.label.isin(LABELS)]
-    scope = "all labelled pairs"
+    scope = f"all labelled pairs in {Path(labels_file).name if labels_file else 'hand_labels.csv'}"
     if pair_range:
         lo, hi = pair_range.split("-")
         hand = hand[(hand.pair_id >= lo) & (hand.pair_id <= hi)]
@@ -99,11 +102,13 @@ def main(pair_range=None):
         "match_agreement": float(((df.hand != "Different") == (df.ai != "Different")).mean()),
         "hand_label_counts": df.hand.value_counts().to_dict(),
         "scope": scope,
+        "name": name or "default",
         "model": ai.model.iloc[0], "prompt_version": ai.prompt_version.iloc[0],
     }
     RESULTS.mkdir(exist_ok=True)
-    (RESULTS / "metrics.json").write_text(json.dumps(metrics, indent=2, default=float))
-    df.to_csv(RESULTS / "eval_pairs.csv", index=False)
+    suffix = f"_{name}" if name else ""
+    (RESULTS / f"metrics{suffix}.json").write_text(json.dumps(metrics, indent=2, default=float))
+    df.to_csv(RESULTS / f"eval_pairs{suffix}.csv", index=False)
     m = metrics["llm_majority"]
     print(f"LLM accuracy {m['accuracy']:.2f}, kappa {m['cohen_kappa']:.2f}; "
           f"embeddings-only accuracy {metrics['embedding_baseline']['accuracy']:.2f}; "
@@ -113,4 +118,7 @@ def main(pair_range=None):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--pairs", help="range of pair ids to score, e.g. P001-P012")
-    main(ap.parse_args().pairs)
+    ap.add_argument("--labels", help="hand label file (default data/hand_labels.csv)")
+    ap.add_argument("--name", help="save as results/metrics_<name>.json")
+    a = ap.parse_args()
+    main(a.pairs, a.labels, a.name)
